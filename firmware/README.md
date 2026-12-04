@@ -90,7 +90,7 @@ Paste every `RESULT` line back. Phase 3 is tuned from these values.
 | 6 | Microphone | handset connected through the real cord | speak for 10 s; records `TEST_MIC.wav` and plays it back |
 | 7 | Amplifier | greeting files on the card | pick the comfortable tone step; listen for pops at rail power-up/down |
 | 8 | TX→RX switching | — | listen to 42 beeps; speak after the first beep of each mode; listen to the WAVs for noise from the idle amp |
-| 9 | Deep sleep | USB power meter on the 5 V input | pick a standby screen (full / minimal / off); hang up / lift 20+ times; read the standby current; repeat per screen variant |
+| 9 | Deep sleep | USB power meter on the Super Mini's USB-C, SW1 off | pick a standby screen (full / minimal / off); hang up / lift 20+ times; read the standby current; repeat per screen variant |
 
 After every test the menu prints `Peripheral rail: off`. If it says `ON (leak!)`, a module forgot to release the rail; report it.
 

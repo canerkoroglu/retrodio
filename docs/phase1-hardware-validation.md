@@ -2,6 +2,8 @@
 
 Status: **APPROVED**. Open items were resolved as best-practice decisions (§10). Phase 2 test firmware: `firmware/hwtest` (see `firmware/README.md`).
 
+**Revised 2026-12-05: power entry.** The phone now runs on 4 × AA cells in the base, regulated to 5 V by a buck-boost module, instead of a 5 V USB adapter (§6, §8, D6). Everything after the 5 V bus is unchanged. Schematic and base-plate wiring: [`schematic/`](schematic/).
+
 Legend: **[V]** verified against a primary source (linked) · **[I]** inference / typical value, must be measured · **[U]** unknown, needs your input.
 
 ---
@@ -30,7 +32,7 @@ Two requirements changed after validation:
 | MicroSD SPI module | Onboard voltage regulator confirmed (user). The regulator drops ~1 V or more, so the module **must** get 5 V; at 3.3 V the card would be under-supplied | Yes | VCC = **5V bus**. The card and its logic side run at the regulator's 3.3 V, so the ESP32's 3.3 V signals are correct. Still to check: is the level translation done by a buffer IC (74LVC125/74HC125, 14-pin) or by resistor dividers? Dividers sized for 5 V MCUs would pull the ESP's 3.3 V down to ~2.2 V at the card. Only device on the bus, so a non-tri-stating MISO buffer is harmless. |
 | Mechanical endstop | Type unknown [U] | Yes | Bare 3-terminal microswitch preferred. A PCB endstop with LED must have its VCC on **3.3 V**, and its LED draws current in standby. |
 | Speaker | Impedance/power unknown [U] | Probably | Prefer 8 Ω, 0.5–1 W, ≤40 mm for the earpiece. Loudness is limited in hardware (GAIN) and firmware. |
-| 5 V adapter | Rating/connector unknown [U] | Probably | ≥2 A recommended (≥1 A minimum with volume cap). |
+| 4 × AA + buck-boost (M1) | 4 fresh alkaline cells give 6.0–6.4 V, about 4.0 V near the end [I] | Yes, **with a buck-boost** | Fresh cells are above the MAX98357A (5.5 V) and WS2812B (5.3 V) limits, so M1 must step down as well as up. The MT3608 boost module in hand cannot: with VIN above 5 V it passes VIN − ≈0.4 V (diode), ≈6 V with fresh cells. |
 
 Not used: ESP-12F, Pro Micro (no need), GY-MAX4466 (the C3 SAR ADC is noisier than the I²S mic; spare only if the I²S mic proves defective), PAM8403 (analog input; the C3 has no DAC).
 
@@ -226,8 +228,8 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    AD[5 V adapter ≥2 A] --> J[USB-C power-only input]
-    J --> F[PTC fuse 1.5 A hold<br>+ TVS 5 V] --> BUS{{5V bus, always on<br>1000 µF + 100 nF}}
+    BT[BT1 4 × AA<br>4.0–6.4 V] --> F[F1 PTC 1.5 A hold] --> SW1[SW1 on/off<br>back wall] --> M1[M1 buck-boost → 5 V<br>100 µF at VIN]
+    M1 --> BUS{{5V bus, always on<br>1000 µF + 100 nF}}
     BUS --> ESP[Super Mini 5V pin]
     ESP --> LDO[Onboard ME6211 3.3 V LDO]
     LDO --> V33{{3V3 always on<br>+47 µF}}
@@ -247,14 +249,14 @@ flowchart TB
 
 ### 6.2 Rules
 
-- **Never connect the PC's USB and the 5 V adapter at the same time.** The Super Mini ties USB VBUS directly to its 5V pin [V][sigmdel], so the adapter would back-feed the PC. For debugging with the adapter connected, use a data-only USB cable (VBUS cut).
+- **Flash and debug only with SW1 off.** The Super Mini ties USB VBUS directly to its 5V pin [V][sigmdel], so USB then powers the whole phone through the 5 V bus. With SW1 on, M1 and the PC would both drive the bus. With SW1 off nothing reaches the cells: SW1 is ahead of M1.
 - No load is powered from a GPIO. GPIO10 only drives a MOSFET gate.
 - **No back-powering.** A peripheral's pins are only driven while the rail is on.
   - In firmware, `rg_power` reference-counts the rail: audio, storage and the LED acquire it before touching their pins and release it after floating them.
   - In hardware, pull-ups that face switched parts are either 100 kΩ (CS) or tied to 3V3_SW (SD MOSI/MISO, only if needed).
 - **Inrush:** about 160 µF behind the switch, charged over ≈5 ms (470 nF on Q1's gate), draws ≈0.15 A peak. The 1000 µF on the bus keeps the ESP32 above its brownout level.
 - 3V3 budget: ESP32-C3 at 80 MHz, no RF (17–22 mA [V][c3ds]) + OLED (≤20 mA [I]). The SD card's write peaks (~100–200 mA [I]) come from the module's own regulator on 5V_SW, not from the Super Mini LDO.
-- 5 V peaks: the amplifier at full scale into 4 Ω draws up to ~650 mA [V][ada]. With 3 dB gain and the firmware volume cap, earpiece draw is far lower. A 2 A adapter leaves headroom.
+- 5 V peaks: the amplifier at full scale into 4 Ω draws up to ~650 mA [V][ada]. With 3 dB gain and the firmware volume cap, earpiece draw is far lower. M1 must deliver at least 1 A at 5 V down to about 4 V in (≈1.5 A from the cells near the end).
 
 ### 6.3 Energy budget
 
@@ -293,7 +295,18 @@ Session time dominates, so the awake-path savings matter as much as standby:
 - no card scan on wake (RTC cache)
 - LED brightness cap
 
-**Power banks:** standby current is far below most banks' auto-off threshold (typically 50–100 mA [I]), so a bank may switch the phone off while idle. Use a mains adapter, or a bank with an "always-on / low-current" mode. **Adapter choice:** an efficient (Level VI) USB adapter's own no-load loss (≤0.1 W) is comparable to the whole device in standby.
+**Battery life [I], 4 × AA alkaline (≈8 Wh usable at these loads), M1 ≈ 85 % efficient when active:**
+
+| Use | Estimate |
+|---|---|
+| Example event above (≈2.3 Wh at 5 V) | ≈2.7 Wh from the cells: about **3 events** per set |
+| Standby only, `full` screen (≈5 mA at 5 V) | about 9 days |
+| Standby only, `minimal` screen | about 2–3 weeks |
+| SW1 off | 0 (SW1 disconnects the cells) |
+
+- **M1's own no-load current counts:** standby is only a few mA, so a module drawing 2–5 mA by itself (many cheap modules do) halves the standby time. Prefer one with ≤0.2 mA quiescent current, and measure it in the battery lead (assembly stage 1).
+- **No battery gauge:** all 13 GPIOs are used, so the cell voltage is not measured. A buck-boost holds 5 V until the cells are nearly empty, then the ESP32 browns out; a message being recorded is repaired on the next boot (≤5 s lost, `architecture.md`). Fit fresh cells before each event and switch off with SW1 afterwards; take flat cells out (deeply discharged alkalines leak).
+- **Changing cells:** take the base plate out (4 screws); the wires to the body stay connected.
 
 ### 6.4 OLED during deep sleep
 
@@ -338,7 +351,9 @@ Arduino adds a layer without removing any risk here.
 | 1 | SSD1306 128×64 I²C, 0.96" | display |
 | 1 | WS2812B | status LED |
 | 1 | Mechanical endstop / microswitch [U] | hook switch |
-| 1 | 5 V adapter [U] | power |
+| 1 | Flat 4 × AA holder 62.5 × 60 mm (two floor screw holes) + 4 alkaline AA | power, on the base plate |
+| 1 | MT3608 boost module 17.3 × 37 mm (VIN±, VOUT±, 3296 trimmer, 22 µH), in hand | **not usable with 4 cells**: it cannot step down (≈6 V out with fresh cells). Replaced by the buck-boost in §8.2 |
+| 1 | Slide switch, 10.6 × 5.66 body, flange with 2 screw holes | SW1 on/off, back wall |
 
 ### 8.2 Missing parts (to buy)
 
@@ -346,19 +361,17 @@ Arduino adds a layer without removing any risk here.
 |---|---|---|
 | 1 | SN74AHCT1G125 (SOT-23-5 on adapter) or 74AHCT125 (DIP-14) | WS2812B level shift |
 | 1 | 8-conductor cable: coiled Cat5e 8P8C or 8-core 26 AWG | handset cord |
-| 1 | USB-C power-only breakout (5.1 kΩ CC resistors) | power input |
+| 1 | **Buck-boost module**, 5 V out, input range covering 3.5–6.5 V, ≥1 A, quiescent ≤0.2 mA (e.g. Pololu S9V11F5: starts from 3 V, runs 2–16 V, about 1.5 A, typically under 0.1 mA quiescent below 7 V in [V][s9v11]) | M1, **required** for 4 cells. The plate's DC-DC guides are sized for the MT3608 (17.3 × 37) and must follow the new module (`DCDC` in `design/cad/body_parts.py`) |
 | 1 | PTC fuse, 1.5 A hold | input protection |
-| 1 | TVS SMBJ5.0A (optional, recommended) | input protection |
 | 1 | AO3401A P-MOSFET (SOT-23) | Q1, 5 V rail switch |
 | 1 | 2N7002 or AO3400A N-MOSFET (SOT-23) | Q2, gate driver |
 | 1 | XC6206P332MR or MCP1700-3302 (SOT-23, Iq 1–2 µA) | U1, mic LDO on 5V_SW |
 | 1 | SRV05-4 TVS array (SOT-23-6) | ESD on the cord lines |
 | 1 | Ferrite bead 600 Ω @ 100 MHz (0603/0805) | mic VDD in the handset |
 | — | Resistors 1/4 W: 10 kΩ ×4 (+2 for SD pull-ups if needed), 100 kΩ ×6, 4.7 kΩ ×2 (if the OLED lacks pull-ups), 47 Ω ×2, 330 Ω ×1, 1 kΩ ×1 | §3, §4.1 |
-| — | Capacitors: 1000 µF/10 V, 100 µF/10 V, 47 µF ×2, 10 µF ×4, 1 µF ×2, 470 nF, 100 nF ×7 | decoupling, soft start |
-| — | Perfboard/protoboard, JST-XH connectors (handset, hook, LED, OLED) or RJ45 for a Cat5e coil cord, 24–26 AWG wire | assembly |
-| 1 | Data-only USB-C cable (VBUS cut), optional | debugging with adapter attached |
-| — | **Event spare kit:** pre-flashed Super Mini, second microSD card with greetings and `config.txt`, spare handset cord | 2-minute swap on site |
+| — | Capacitors: 1000 µF/10 V, 100 µF/10 V ×2 (amp, M1 input), 47 µF ×2, 10 µF ×4, 1 µF ×2, 470 nF, 100 nF ×7 | decoupling, soft start |
+| — | Protoboard 70 × 50, JST-XH connectors (cord 8, SD 6, OLED 4, DC-DC 4, LED 3, battery 2, switch 2, hook 2), 22–24 AWG for power, 26–28 AWG for signals | assembly, see [`schematic/layout.png`](schematic/layout.png) |
+| — | **Event spare kit:** pre-flashed Super Mini, second microSD card with greetings and `config.txt`, spare handset cord, a fresh set of 4 × AA | 2-minute swap on site |
 
 ---
 
@@ -366,7 +379,7 @@ Arduino adds a layer without removing any risk here.
 
 | # | Test | Validates |
 |---|---|---|
-| 1 | Startup/GPIO | strapping levels with all pull resistors fitted; boot is clean with the adapter |
+| 1 | Startup/GPIO | strapping levels with all pull resistors fitted; boot is clean on battery power |
 | 2 | OLED | address, pull-ups, image retained through deep sleep, no flicker on wake |
 | 3 | WS2812B | level shifter, no boot/sleep glitches, brightness cap |
 | 4 | Hook | polarity, debounce timing, cold-boot-off-hook behaviour |
@@ -387,7 +400,7 @@ Arduino adds a layer without removing any risk here.
 | D3 | Hook switch | Bare microswitch: **COM → GND, NC → GPIO3**. PCB endstop: VCC on **3.3 V**, desolder its LED, set `RG_HOOK_LIFTED_LEVEL` from T4. | T1, T4 |
 | D4 | WS2812B | Any form: 100 nF + 10 µF at the LED, 330 Ω in series with data, brightness cap 40/255. | T3 |
 | D5 | Microphone | Treated as a generic 24-bit Philips I²S MEMS part. T6 measures the real bit depth and slot; no IC model is assumed. | T6 |
-| D6 | Power entry | **Panel-mount USB-C power-only breakout (5.1 kΩ CC resistors)** + 1.5 A PTC + 1000 µF. Works with any 5 V/≥2 A USB adapter. | T9 (current) |
+| D6 | Power entry | **Changed 2026-12-05:** 4 × AA in the base → 1.5 A PTC → SW1 on the back wall → M1 buck-boost to 5 V → 1000 µF bus. No USB-C power input; the cells are changed by removing the base plate. The MT3608 boost module cannot be used with 4 cells. | Stage 1 (VOUT with fresh cells), T9 (current) |
 | D7 | I²C pull-ups | The firmware enables internal pull-ups. Fit 4.7 kΩ to 3V3 only if T1 reports SDA/SCL floating. | T1 |
 | D8 | Power gating | **Changed for energy:** GPIO10 = `PWR_EN` rail switch for SD, amp, LED and mic. The amp's separate shutdown is dropped. Fallback if T6/T8 show cord coupling: the AMP_SD baseline (§4.3). | T1, T6, T8, T9 |
 | D9 | 180 s limit | **Finalize the WAV immediately at 180 s**, show "AHİZEYİ KAPATIN", wait for hang-up, then show the result. No audio is at risk if the handset is left off-hook. | Phase 5 |
@@ -408,3 +421,4 @@ Arduino adds a layer without removing any risk here.
 - [max]: MAX98357A/B datasheet rev 13 — https://www.analog.com/media/en/technical-documentation/data-sheets/MAX98357A-MAX98357B.pdf
 - [ada]: Adafruit MAX98357 pinouts — https://learn.adafruit.com/adafruit-max98357-i2s-class-d-mono-amp/pinouts
 - [sigmdel]: Super Mini ESP32-C3 hardware notes — https://sigmdel.ca/michel/ha/esp8266/super_mini_esp32c3_en.html
+- [s9v11]: Pololu 5V Step-Up/Step-Down Voltage Regulator S9V11F5 — https://www.pololu.com/product/2836

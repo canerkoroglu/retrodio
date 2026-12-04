@@ -161,7 +161,7 @@ It ends with `RESULT SOAK PASS|FAIL sessions=… saved=… discarded=… errors=
 
 ## 8. Listening mode (Wi-Fi)
 
-Power the phone on (plug in, or press RESET) **with the handset lifted**. Instead of AHİZEYİ KAPATIN, the WIFI state starts (`gb_web.c`):
+Power the phone on (the switch on the back, or RESET) **with the handset lifted**. Instead of AHİZEYİ KAPATIN, the WIFI state starts (`gb_web.c`):
 
 - **Access point:** network name and password come from `/audio/wifi.txt` (`SSID = …`, `PASSWORD = …`, template `sdcard/audio/wifi.example.txt`). The password is required. Without a usable file the mode does not start and the OLED shows WIFI.TXT YOK (ERROR state, back to standby after hang-up); an optional menuconfig fallback lives only in the git-ignored `sdkconfig`. WPA2, channel 6, at most 4 phones, transmit power capped at 8.5 dBm (Super Mini antenna).
 - **Web page:** `http://192.168.4.1` lists the messages, newest first. *Çal* plays one through the handset speaker, *Durdur* stops it, *İndir* downloads the WAV file and *Kapat* ends the mode.

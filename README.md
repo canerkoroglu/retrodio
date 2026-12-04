@@ -9,6 +9,7 @@ An offline wedding/event audio guestbook built into a 3D-printed rotary telephon
 | Storage | microSD (SPI, 5 V module) |
 | UI | SSD1306 128×64 OLED (0.96"), WS2812B LED |
 | Wake | mechanical hook switch on GPIO3 (deep-sleep wake) |
+| Power | 4 × AA in the base, on/off switch on the back, buck-boost to 5 V |
 | Recording format | 16 kHz, mono, 16-bit PCM WAV, maximum 180 s |
 | Firmware | ESP-IDF v6.1.1 (C) |
 
@@ -27,7 +28,9 @@ retrodio/
 │   ├── phase1-hardware-validation.md    BOM, pin map, wiring, power/energy, audio design, decisions
 │   ├── assembly.md                      electronics build, stage by stage, with a test after each stage
 │   ├── architecture.md                  state machine, tasks, timing, failure handling
-│   └── testing.md                       Phase 5: soak test, manual scenarios, fault injection
+│   ├── testing.md                       Phase 5: soak test, manual scenarios, fault injection
+│   └── schematic/                       circuit schematic and base-plate wiring (generated)
+├── design/                              enclosure: printable parts and their CAD scripts
 ├── sdcard/                              microSD template (config.txt, folder layout)
 ├── firmware/
 │   ├── components/rg/                   shared modules (power, storage, audio, UI, recovery)
@@ -44,6 +47,8 @@ retrodio/
 
 ## 1. Hardware assembly
 
+Schematic: [`docs/schematic/schematic.png`](docs/schematic/schematic.png). Base-plate placement and wire lengths: [`docs/schematic/layout.png`](docs/schematic/layout.png).
+
 Wire the board exactly as in [`docs/phase1-hardware-validation.md`](docs/phase1-hardware-validation.md):
 - §3 pin table
 - §4 module connections and the switched power rail
@@ -54,7 +59,8 @@ The rules that prevent damage:
 
 - **The mic runs on 3.3 V only**, from its own small LDO on the switched rail (3V3_SW). Never connect its VDD to 5 V (absolute maximum 3.63 V).
 - **The SD module, MAX98357A, WS2812B and level shifter run on the switched 5 V rail (5V_SW).** It is off in deep sleep, which is what keeps standby at ESP32 + OLED only.
-- **Never connect the PC's USB and the 5 V adapter at the same time.** The Super Mini ties USB VBUS directly to its 5V pin. For debugging with the adapter attached, use a data-only USB cable.
+- **The 5 V regulator must be a buck-boost:** 4 fresh AA cells give 6.4 V. A boost-only module (MT3608) would put ≈6 V on the 5 V bus.
+- **Flash and debug only with the on/off switch (SW1) off.** The Super Mini ties USB VBUS directly to its 5V pin, so USB then powers the whole phone; with SW1 on, the regulator and the PC would both drive the 5 V bus.
 - **Hook switch wiring:** COM to GND, NC to GPIO3, with a 10 kΩ pull-up to 3V3.
 - **Energy:** desolder the Super Mini's red power LED (1–3 mA, always on).
 - **ESD:** fit the TVS array at the handset cord connector; guests handle the handset.
@@ -129,7 +135,7 @@ The first build downloads the `espressif/led_strip` component, so it needs inter
 
 ## 4. Flash (deploy to the board)
 
-Connect the Super Mini's USB-C to the computer. The 5 V adapter must be **disconnected**, or use a data-only cable.
+Take the base plate out, switch the phone **off** (SW1 on the back), then connect the Super Mini's USB-C to the computer. USB powers the phone while it is connected.
 
 | OS | Serial port |
 |---|---|
@@ -222,7 +228,7 @@ The test WAV files (`TEST_MIC.wav`, `TEST_DUPLEX.wav`, `TEST_SEQ.wav`) and the s
 
 1. **Firmware:** the normal `firmware/guestbook` build (never the soak build).
 2. **Card:** FAT32, greeting files and `config.txt` present, no test files, at least 2 GB free.
-3. **Power:** the 5 V ≥2 A **mains adapter** through the rear USB-C input only; no PC attached. Avoid power banks unless they have a low-current (always-on) mode, because standby draws only a few mA.
+3. **Power:** 4 fresh AA cells (about three events per set, phase 1 doc §6.3), no PC attached. Switch on with the switch on the back; switch off after the event. There is no battery gauge.
 4. **Standby:** the OLED shows the total count and the LED is off.
 5. **Test call:** lift the handset, hear the greeting and beep, speak 5 s, hang up. You should see "MESAJINIZ KAYDEDİLDİ" and the large count at the top-left goes up by one.
 6. **Spare kit in the box:** pre-flashed Super Mini (guestbook build), second microSD card with greetings and `config.txt`, spare handset cord.
@@ -236,7 +242,7 @@ The test WAV files (`TEST_MIC.wav`, `TEST_DUPLEX.wav`, `TEST_SEQ.wav`) and the s
 
 Play the messages back through the handset from a phone, without taking the card out.
 
-1. **Start it:** lift the handset, then power the phone on (plug in the adapter, or press **RESET**). The OLED shows `WIFI <network name>` and `192.168.4.1`, and the LED breathes blue.
+1. **Start it:** lift the handset, then power the phone on (the switch on the back, or **RESET**). The OLED shows `WIFI <network name>` and `192.168.4.1`, and the LED breathes blue.
 2. **Connect:** join the network on your phone, then open `http://192.168.4.1`.
 3. **Listen:** hold the handset to your ear and tap **Çal** next to a message. **Durdur** stops it, **İndir** saves the WAV file to the phone.
 4. **Finish:** tap **Kapat**, or leave it for 5 minutes with the handset down and nothing playing. The phone reboots into normal guestbook mode.
@@ -259,10 +265,11 @@ Play the messages back through the handset from a phone, without taking the card
 | Monitor silent after waking from deep sleep | Normal for a moment: USB re-enumerates on every wake; `idf.py monitor` reconnects |
 | SD mount failed | Module VCC on 5 V; card FAT32 (not exFAT); run test 5 and check the mount clock it reports |
 | Greeting rejected: "need 16000 Hz mono 16-bit PCM" | Re-export with the commands in §6 |
-| Board resets when audio starts | Adapter too weak, bulk capacitors missing, or the rail's soft-start capacitor (470 nF on Q1's gate) missing (doc §6) |
+| Board resets when audio starts | Cells nearly empty, the DC-DC module cannot supply 1 A, bulk capacitors missing, or the rail's soft-start capacitor (470 nF on Q1's gate) missing (doc §6) |
 | Boot banner says `SAFE MODE` | 3 crashes in a row: read the dump (`idf.py coredump-info`), check `/audio/log.txt`, try a fresh card |
 | Menu prints `Peripheral rail: ON (leak!)` | A module kept the rail on after a test; report the test number |
-| Phone switches off on a power bank | Standby current is below the bank's auto-off threshold: use the mains adapter or a bank with a low-current mode |
+| Phone dead or resetting at random | Cells empty (no battery gauge): fit fresh AA. Measure the 5 V bus: it must stay at 5.0 V with fresh cells |
+| 5 V bus reads about 6 V | The DC-DC module is boost-only (MT3608) and cannot step 4 cells down: fit a buck-boost |
 | Listening mode does not start | The handset must be lifted *before* power-on / RESET; after a crash it shows AHİZEYİ KAPATIN instead. Check `log.txt` for `listening mode` lines |
 | Phone cannot find or keeps losing the network | Stay within a few metres; Super Mini antennas are weak. Try `GB_WIFI_TX_POWER_QDBM` between 34 and 60, or another `GB_WIFI_CHANNEL` |
 | Wrong network name / password, or WIFI.TXT YOK | Check `/audio/wifi.txt` (`SSID`, `PASSWORD` 8–63 characters); `log.txt` lists rejected lines |

@@ -17,7 +17,7 @@ idf.py -B build-soak -p PORT flash monitor
 
 Setup and run:
 - Greeting files on the card. Handset on the cradle (the hook is simulated; a lifted handset would wake the board).
-- Power through the USB power meter.
+- Power from USB through a USB power meter, with SW1 **off** (the console needs USB, and USB then powers the phone).
 - Runtime ≈ 100 × (greeting + ~6 s) + sleep gaps.
 
 Pass when:
@@ -55,8 +55,8 @@ Then reflash the **normal** build: `idf.py -p PORT flash` in `firmware/guestbook
 | C2 | Card removed while recording | Pull the card mid-message | KAYIT HATASI; with the card back, the next boot repairs or deletes the file (`log.txt`: power-cut recovery) |
 | C3 | Card full before a session | Fill the card until < 1 MB + 10 s free, lift | KART DOLU; the standby count shows `!` (e.g. `025!`) |
 | C4 | Card fills during a message | Leave ~30 s free, record 60 s | Message kept (truncated), counted, `log.txt` "(card full)"; next lift: KART DOLU |
-| C5 | Power cut while recording | Unplug 20 s into a message, replug | Next boot: file repaired, ≤ 5 s lost, counted on the next cold boot |
-| C6 | Power cut while saving | Unplug during LÜTFEN BEKLEYİN | File either complete or repaired on boot; never a half-written header |
+| C5 | Power cut while recording | On battery (USB unplugged): SW1 off 20 s into a message, then on again | Next boot: file repaired, ≤ 5 s lost, counted on the next cold boot |
+| C6 | Power cut while saving | On battery: SW1 off during LÜTFEN BEKLEYİN | File either complete or repaired on boot; never a half-written header |
 | C7 | Reboot / count recovery | Power-cycle 3× | Standby count unchanged; next message number continues (never reused) |
 | C8 | Deleted files on a PC | Delete MSG_000002.wav on a PC, reinsert, power-cycle | Count drops by 1; the next number still continues past the highest ever used |
 | C9 | Bad greeting format | Replace greeting.wav with a 44.1 kHz stereo file | Greeting skipped (warning on the serial console), beep still plays, recording works |
@@ -67,10 +67,10 @@ Then reflash the **normal** build: `idf.py -p PORT flash` in `firmware/guestbook
 
 | # | Measurement | Expected (estimate) |
 |---|---|---|
-| D1 | Standby current, `standby_screen = full` / `minimal` / `off` | ≈3–10 / 1–4 / ≈0.1 mA at 5 V |
+| D1 | Standby current, `standby_screen = full` / `minimal` / `off` | ≈3–10 / 1–4 / ≈0.1 mA at 5 V. Measure it on battery too, in the battery lead (USB unplugged): that includes M1's own current and sets the battery life |
 | D2 | Active current during greeting and recording | ≈70–150 mA |
 | D3 | Wake to greeting start (stopwatch from lift) | < 1 s |
-| D4 | 12 h idle overnight, then B1 | Message saved, count correct |
+| D4 | 12 h idle overnight on battery, then B1 | Message saved, count correct |
 | D5 | Event-length run: 50 manual or soak sessions over 4 h | No errors in `log.txt` |
 
 ## E. Results log
